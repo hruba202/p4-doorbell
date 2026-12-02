@@ -30,3 +30,4 @@ jobs:
         with:
           node-version: '22'
       - run: node --check custom_components/p4_doorbell/panel.js
+      - run: node --test tests/test_panel_resources.mjs

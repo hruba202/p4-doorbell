@@ -38,7 +38,7 @@ class View(HomeAssistantView):
 
     async def get(self, request):
         controller = self.controller(request)
-        return web.json_response({**controller.snapshot(), "module_url": self.runtime.get("module_url")},
+        return web.json_response(controller.snapshot(),
                                  headers={"Cache-Control": "no-store"})
 
     async def post(self, request):
@@ -114,19 +114,11 @@ async def async_setup_entry(hass, entry):
             controller.visitor.observe(event.data.get("entity_id"), event.data.get("old_state"),
                                        event.data.get("new_state"), event.context)
         entry.async_on_unload(hass.bus.async_listen("state_changed", state_changed))
-        # Reuse EXACTLY the upstream resource URL: different query strings could
-        # create a second page-level audio engine in the same browser tab.
-        lovelace = hass.data.get("lovelace")
-        resources = getattr(lovelace, "resources", None)
-        if resources is not None:
-            await resources.async_get_info()
-            runtime["module_url"] = next((item["url"] for item in resources.async_items()
-                if item.get("url", "").split("?")[0] == "/voip-stack/voip-stack-card.js"), None)
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
         if not frontend.async_panel_exists(hass, "p4-doorbell"):
             await panel_custom.async_register_panel(hass, frontend_url_path="p4-doorbell",
                 webcomponent_name="p4-doorbell-panel", sidebar_title="Dveřní zvonek",
-                sidebar_icon="mdi:doorbell-video", module_url="/p4_doorbell_static/panel.js?v=0.3.0",
+                sidebar_icon="mdi:doorbell-video", module_url="/p4_doorbell_static/panel.js?v=0.3.4",
                 require_admin=True)
 
     async def ring_service(call):

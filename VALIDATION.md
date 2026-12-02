@@ -1,4 +1,13 @@
-# Validation — 2026-11-09
+# Validation — 0.3.4, 2026-11-30
+
+- 42 Python regression tests passed on 2026-11-28 (HA doubles, no live deployment).
+- Eight new JavaScript resource-loader tests and Node syntax check passed on 2026-11-30.
+- Packaging parses Python/JSON/YAML and verifies archive integrity and SHA256 hashes.
+- Compared with the 0.3.3 install archive, only `__init__.py`, `panel.js` and `manifest.json` changed inside the integration.
+- GitHub CI/HACS/hassfest for this release and a live HA call test remain pending.
+- See [RELEASE-0.3.4.md](RELEASE-0.3.4.md) for the exact scope, test steps and rollback.
+
+## Historical validation — 0.3.3, 2026-11-09
 
 ## Evidence
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.4
+
+- Resolve the VoIP card URL in the admin panel using the public `lovelace/resources` WebSocket command.
+- Remove backend access to Lovelace internals; preserve the exact registered module URL.
+- Reuse loaded cards and coalesce concurrent loads; report missing or ambiguous resources and load failures.
+- Add eight frontend loader regression tests to CI. See RELEASE-0.3.4.md for validation and rollout.
+
 ## 0.3.3
 
 - Marketplace publication package, documentation, proposed MIT license and original brand icons.

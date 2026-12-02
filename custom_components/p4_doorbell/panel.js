@@ -100,6 +100,35 @@ class P4DoorbellPanel extends HTMLElement {
     this.cameraCard=helpers.createCardElement({type:"picture-entity",entity:this.data.camera,camera_image:this.data.camera,camera_view:"live",show_name:false,show_state:false});
     this.cameraCard.hass=this._hass; this.el.camera.replaceChildren(this.cameraCard);
   }
+  async importVoipCard(url) { await import(url); }
+  async ensureVoipCard(){
+    if(customElements.get("voip-stack-card"))return;
+    if(this.voipLoading)return this.voipLoading;
+    this.voipLoading=(async()=>{
+      let resources;
+      try { resources=await this._hass.callWS({type:"lovelace/resources"}); }
+      catch { throw new Error("Nelze načíst zdroje Lovelace. Ověř připojení k HA a přihlášení správce, potom obnov panel."); }
+      if(!Array.isArray(resources))throw new Error("HA vrátilo neplatný seznam zdrojů Lovelace.");
+      const urls=[...new Set(resources.filter(item=>{
+        if(item?.type!=="module" || typeof item.url!=="string")return false;
+        try {
+          const url=new URL(item.url,window.location.href);
+          return url.origin===window.location.origin && url.pathname==="/voip-stack/voip-stack-card.js";
+        }catch{return false;}
+      }).map(item=>item.url))];
+      if(!urls.length)throw new Error("Ve zdrojích Lovelace není registrovaná VoIP karta /voip-stack/voip-stack-card.js typu JavaScript modul. Ověř instalaci VoIP Stacku.");
+      if(urls.length!==1)throw new Error("Ve zdrojích Lovelace je více různých URL VoIP karty. Ponech jednu platnou registraci a obnov panel.");
+      // Preserve the registered URL verbatim, including its version query.
+      // A different query would instantiate a second page-level audio engine.
+      if(!customElements.get("voip-stack-card")){
+        try { await this.importVoipCard(urls[0]); }
+        catch { throw new Error("VoIP kartu se nepodařilo načíst z registrované URL. Ověř její dostupnost a obnov panel."); }
+      }
+      if(!customElements.get("voip-stack-card"))throw new Error("Načtený modul nezaregistroval kartu voip-stack-card. Ověř verzi VoIP Stacku.");
+    })();
+    try { await this.voipLoading; }
+    finally { this.voipLoading=null; }
+  }
   async mountPhone(){
     const device=this.el.phone.value;
     if(!device || this.mountedPhone===device)return;
@@ -109,11 +138,8 @@ class P4DoorbellPanel extends HTMLElement {
         this.el.phone.value=this.mountedPhone;throw new Error("Telefon displeje měň až po ukončení hovoru.");
       }
     }
-    if(!customElements.get("voip-stack-card")){
-      if(!this.data.module_url)throw new Error("Nejdřív otevři svůj stávající dashboard Intercom a vrať se sem. Karta VoIP ještě není načtená.");
-      await import(this.data.module_url);
-    }
-    if(!this.isConnected)return;
+    await this.ensureVoipCard();
+    if(!this.isConnected || this.el.phone.value!==device || this.mountedPhone===device)return;
     const card=document.createElement("voip-stack-card");
     card.setConfig({type:"custom:voip-stack-card",mode:"ha_softphone",device_id:device});
     card.hass=this._hass;this.el.call.replaceChildren(card);this.phoneCard=card;this.mountedPhone=device;
