@@ -50,7 +50,7 @@ class DoorbellFlow(config_entries.ConfigFlow, domain=DOMAIN):
         }))
 
     async def async_step_reconfigure(self, user_input=None):
-        """Change only media; preserve the caller, receiver group and recorder."""
+        """Update media and optionally reselect migrated receiver accounts."""
         entry = self._get_reconfigure_entry()
         errors = {}
         if user_input is not None:
@@ -63,12 +63,17 @@ class DoorbellFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["base"] = "busy"
             elif not valid_media(self.hass, user_input):
                 errors["base"] = "door_entities"
+            elif "receivers" in user_input and (not isinstance(user_input["receivers"], list)
+                    or not 1 <= len(set(user_input["receivers"])) <= 3):
+                errors["base"] = "receiver_count"
             else:
                 return self.async_update_reload_and_abort(entry, data_updates={
-                    "camera": user_input["camera"], "player": user_input["player"]})
+                    "camera": user_input["camera"], "player": user_input["player"],
+                    **({"receivers": user_input["receivers"]} if "receivers" in user_input else {})})
         schema = vol.Schema({
             vol.Required("camera"): selector.EntitySelector({"filter": {"domain": "camera"}}),
             vol.Required("player"): selector.EntitySelector({"filter": {"domain": "media_player"}}),
+            vol.Optional("receivers"): selector.DeviceSelector({"filter": {"integration": "voip_stack"}, "multiple": True}),
         })
         return self.async_show_form(step_id="reconfigure", errors=errors,
             data_schema=self.add_suggested_values_to_schema(schema, entry.data))

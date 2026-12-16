@@ -22,11 +22,12 @@
         }
       },
       "reconfigure": {
-        "title": "Change camera and player",
-        "description": "Caller, receivers and recorder stay unchanged. Finish calls and pending messages first. The player must support HA media and report playback start and completion for recording prompts.",
+        "title": "Camera, player and receiver accounts",
+        "description": "End calls and recording first. After VoIP migration, reselect existing receiver SIP accounts and verify the same ring group members. The physical caller and recorder are preserved.",
         "data": {
           "camera": "Door camera",
-          "player": "Door media player"
+          "player": "Door media player",
+          "receivers": "Receiver SIP accounts (1–3)"
         }
       }
     },

@@ -19,13 +19,21 @@ class Flow:
         return kwargs
 
 scope = dict(config_entries=NS(ConfigFlow=Flow, OptionsFlow=Flow), callback=lambda x: x,
-             vol=NS(Schema=lambda x:x, Required=lambda x:x),
-             selector=NS(EntitySelector=lambda x:x))
+             vol=NS(Schema=lambda x:x, Required=lambda x:x, Optional=lambda x:x),
+             selector=NS(EntitySelector=lambda x:x, DeviceSelector=lambda x:x))
 tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
 tree.body = [n for n in tree.body if not isinstance(n, (ast.Import, ast.ImportFrom))]
 exec(compile(tree, str(SOURCE), "exec"), scope)
 
 class Tests(unittest.IsolatedAsyncioTestCase):
+    async def test_reselect_migrated_receiver_accounts(self):
+        result = await self.flow.async_step_reconfigure({**self.media, "receivers":["new-account"]})
+        self.assertEqual(result["data_updates"]["receivers"], ["new-account"])
+
+    async def test_empty_receivers_rejected(self):
+        result = await self.flow.async_step_reconfigure({**self.media, "receivers":[]})
+        self.assertEqual(result["errors"]["base"], "receiver_count")
+
     def setUp(self):
         self.flow = scope["DoorbellFlow"]()
         self.controller = NS(lock=NS(locked=lambda:False),

@@ -35,6 +35,33 @@ class Controller:
         state = self.state(self.config["door_state"])
         return state is not None and state.state.lower() == "idle"
 
+    def native_group(self, phones):
+        """Read the 2026.12 native group record; never rewrite VoIP config."""
+        matches = []
+        for entry in self.hass.config_entries.async_entries("voip_stack"):
+            for row in entry.subentries.values():
+                data = row.data
+                if (row.subentry_type == "group" and data.get("kind") == "ring"
+                        and data.get("name") == self.group):
+                    matches.append(data)
+        if len(matches) != 1:
+            raise DoorbellError(
+                f"Ve VoIP Stacku vytvoř právě jednu vyzváněcí skupinu {self.group} "
+                "a přidej do ní účty vybraných přijímačů. Staré textové skupiny už nejsou potřeba.")
+        data = matches[0]
+        members = data.get("members")
+        endpoints = [p.get("endpoint_id") for p in phones]
+        if (not all(endpoints) or len(set(endpoints)) != len(phones)
+                or not isinstance(members, (list, tuple))
+                or not all(isinstance(m, str) for m in members)
+                or set(members) != set(endpoints)):
+            raise DoorbellError(
+                f"Skupina {self.group} musí obsahovat přímo a pouze účty vybraných přijímačů. "
+                "Zkontroluj členy skupiny a výběr přijímačů zvonku; vnořené skupiny nejsou podporované.")
+        if not data.get("enabled", True) or data.get("fallback"):
+            raise DoorbellError(f"Skupinu {self.group} zapni a vypni její náhradní cíl volání.")
+        return data
+
     def phones(self):
         registry, devices = er.async_get(self.hass), dr.async_get(self.hass)
         result = []
@@ -42,27 +69,36 @@ class Controller:
             device = devices.async_get(device_id)
             entities = [e for e in er.async_entries_for_device(registry, device_id)
                         if e.platform == "voip_stack" and not e.disabled_by]
-            def find(domain, suffix):
+            def find(domain, suffix, optional=False):
                 matches = [e.entity_id for e in entities if e.domain == domain and e.unique_id.endswith(suffix)]
+                if not matches and optional:
+                    return None
                 if len(matches) != 1:
                     raise DoorbellError("U přijímače chybí jednoznačná entita " + suffix + ". Ověř verzi VoIP Stacku.")
                 return matches[0]
             item = {"device_id": device_id,
                     "name": (device.name_by_user or device.name) if device else device_id,
                     "state_entity": find("sensor", "_call_state"),
-                    "group_entity": find("text", "_ring_group"),
+                    "group_entity": find("text", "_ring_group", optional=True),
                     "auto_entity": find("switch", "_auto_answer")}
             state = self.state(item["state_entity"])
-            if not state or state.attributes.get("endpoint_kind") != "browser":
-                raise DoorbellError("První verze podporuje přijímací telefony HA v prohlížeči, ne ESP/SIP účty.")
-            group_state = self.state(item["group_entity"])
-            if not group_state or group_state.state in ("unavailable", "unknown"):
-                raise DoorbellError("Není dostupné nastavení skupiny přijímače.")
+            if not state or state.attributes.get("endpoint_kind") not in ("browser", "sip_account"):
+                raise DoorbellError("Vyber přijímací účet VoIP s dostupným stavem hovoru.")
+            group_state = self.state(item["group_entity"]) if item["group_entity"] else None
+            if item["group_entity"] and (not group_state or group_state.state in ("unavailable", "unknown")):
+                raise DoorbellError("Není dostupné nastavení původní skupiny přijímače.")
             item.update(state=state.state, call_id=state.attributes.get("call_id", ""),
                         peer=state.attributes.get("peer_name", ""),
                         direction=state.attributes.get("direction", ""),
-                        groups=groups(group_state.state))
+                        endpoint_id=state.attributes.get("endpoint_id", ""),
+                        groups=groups(group_state.state) if group_state else [])
             result.append(item)
+        if any(not p["group_entity"] for p in result):
+            if not self.hass.services.has_service("voip_stack", "set_phone_memberships"):
+                raise DoorbellError("Chybí původní entita skupiny i nové rozhraní členství VoIP. Ověř verzi a povolené entity přijímače.")
+            self.native_group(result)
+            for phone in result:
+                phone.update(groups=[self.group], native_group=True)
         return result
 
     async def service(self, domain, name, data, context):
@@ -104,7 +140,11 @@ class Controller:
         async with self.lock:
             if not self.door_idle():
                 raise DoorbellError("P4 musí být v klidu (VoIP State: idle).")
-            for phone in self.phones():
+            phones = self.phones()
+            if any(p.get("native_group") for p in phones):
+                self.status = "Nativní skupina a její přijímače ověřeny. Členství spravuje VoIP Stack."
+                return
+            for phone in phones:
                 current = phone["groups"]
                 if self.group not in current:
                     value = ", ".join([*current, self.group])
@@ -139,14 +179,14 @@ class Controller:
                 self.status = "Zahájení hovoru nebylo potvrzeno; ověř stav P4."
                 raise
 
-    async def reply(self, device_id, visit, call_id, context):
+    async def reply(self, device_id, visit, call_id, context, *, answered=False, generation=None):
         if self.lock.locked():
             raise DoorbellError("Probíhá jiná operace zvonku.")
         async with self.lock:
             if not visit or visit != self.visit or time.monotonic() - self.started > 90:
                 raise DoorbellError("Tato návštěva již není aktuální. Znovu zazvoň testovacím tlačítkem.")
             phone = next((p for p in self.phones() if p["device_id"] == device_id), None)
-            if (not phone or phone["state"] != "ringing" or not call_id or phone["call_id"] != call_id
+            if (not phone or phone["state"] != ("in_call" if answered else "ringing") or not call_id or phone["call_id"] != call_id
                     or phone["direction"] != "incoming" or phone["peer"] != self.config["door_name"]):
                 raise DoorbellError("Na tomto panelu již nevyzvání odpovídající hovor od P4. Ověř také název volajícího.")
             self.status = "Přebírám vyzvánění pro přednastavenou odpověď."
@@ -155,8 +195,15 @@ class Controller:
             # VoIP's transactional answer chooses the sole winner. Do NOT hang up
             # P4 blindly: another receiver may have won between our check and answer.
             scope = {"device_id": device_id, "call_id": call_id}
-            await self.service("voip_stack", "answer", {
-                **scope, "send_video": False, "media_client_id": "doorbell-reply-" + uuid.uuid4().hex}, context)
+            if answered:
+                if type(generation) is not int or generation <= 0:
+                    raise DoorbellError("Chybí potvrzená generace hovoru. Odpověď se nepřehrála.")
+                scope["expected_generation"] = generation
+            if phone.get("native_group") and not answered:
+                raise DoorbellError("Nový VoIP vyžaduje převzetí hovoru připojenou kartou. Obnov stránku zvonku.")
+            if not answered:
+                await self.service("voip_stack", "answer", {
+                    **scope, "send_video": False, "media_client_id": "doorbell-reply-" + uuid.uuid4().hex}, context)
             def won():
                 state = self.state(phone["state_entity"])
                 return state and state.state == "in_call" and state.attributes.get("call_id") == call_id

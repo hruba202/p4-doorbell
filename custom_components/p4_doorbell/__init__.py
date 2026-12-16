@@ -65,7 +65,10 @@ class View(HomeAssistantView):
                 values = [data.get(k) for k in ("device_id", "visit", "call_id")]
                 if not all(isinstance(v, str) and 0 < len(v) <= 256 for v in values):
                     raise ValueError()
-                await controller.reply(*values, context)
+                answered = data.get("answered", False)
+                if not isinstance(answered, bool):
+                    raise ValueError()
+                await controller.reply(*values, context, answered=answered, generation=data.get("generation"))
             else:
                 raise ValueError()
             return web.json_response({"status": controller.status})
@@ -118,7 +121,7 @@ async def async_setup_entry(hass, entry):
         if not frontend.async_panel_exists(hass, "p4-doorbell"):
             await panel_custom.async_register_panel(hass, frontend_url_path="p4-doorbell",
                 webcomponent_name="p4-doorbell-panel", sidebar_title="Dveřní zvonek",
-                sidebar_icon="mdi:doorbell-video", module_url="/p4_doorbell_static/panel.js?v=0.3.4",
+                sidebar_icon="mdi:doorbell-video", module_url="/p4_doorbell_static/panel.js?v=0.3.5",
                 require_admin=True)
 
     async def ring_service(call):

@@ -22,11 +22,12 @@
         }
       },
       "reconfigure": {
-        "title": "Změnit kameru a přehrávač",
-        "description": "Volající zařízení, přijímače a záznamník zůstanou stejné. Nejdřív ukonči hovor a čekání na vzkaz. Přehrávač musí podporovat přehrávání médií HA; pro výzvu před záznamem také hlásit zahájení a konec přehrávání.",
+        "title": "Kamera, přehrávač a přijímací účty",
+        "description": "Nejdřív ukonči hovory a nahrávání. Po migraci VoIP můžeš znovu vybrat existující přijímací SIP účty; potom ověř stejné členy vyzváněcí skupiny. Volající P4 a záznamník zůstávají zachované.",
         "data": {
           "camera": "Kamera u dveří",
-          "player": "Přehrávač u dveří"
+          "player": "Přehrávač u dveří",
+          "receivers": "Přijímací SIP účty (1–3)"
         }
       }
     },

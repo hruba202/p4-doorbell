@@ -15,6 +15,24 @@ Controller, Error = namespace["Controller"], namespace["DoorbellError"]
 
 
 class Tests(unittest.IsolatedAsyncioTestCase):
+    async def test_native_reply_uses_confirmed_generation_without_fake_answer(self):
+        self.phone.update(state="in_call", native_group=True)
+        self.states["phone"] = NS(state="in_call", attributes={"call_id":"call-1"})
+        await self.c.reply("panel", "visit", "call-1", None, answered=True, generation=7)
+        self.assertEqual([x[1] for x in self.calls], ["hangup", "play_media"])
+        self.assertEqual(self.calls[0][2]["expected_generation"], 7)
+
+    async def test_native_reply_requires_receipt_and_matching_call(self):
+        self.phone["native_group"] = True
+        with self.assertRaises(Error):
+            await self.c.reply("panel", "visit", "call-1", None)
+        self.phone["state"] = "in_call"
+        with self.assertRaises(Error):
+            await self.c.reply("panel", "visit", "call-1", None, answered=True)
+        with self.assertRaises(Error):
+            await self.c.reply("panel", "visit", "other", None, answered=True, generation=7)
+        self.assertEqual(self.calls, [])
+
     def setUp(self):
         self.states = {"door": NS(state="idle"), "auto": NS(state="off")}
         config = dict(door_state="door", door_device="p4", door_name="ESP32-P4",
